@@ -76,3 +76,150 @@ Créé un conteneur LXC pour héberger toute la stack de monitoring, avec la con
 - **Réseau** : DHCP
 
 ![Création du LXC](./pictures/8.lxc-details.png)
+ 
+## 3. Préparation du LXC
+ 
+### Mettre à jour & installation des paquets de base
+ 
+```bash
+apt update && apt upgrade -y
+apt install -y curl ca-certificates gnupg nano sudo
+```
+ 
+### Installer Docker
+ 
+```bash
+curl -fsSL https://get.docker.com | sh
+apt install -y docker-compose-plugin
+```
+ 
+### Création du dossier de travail
+ 
+```bash
+mkdir -p /opt/monitoring/prometheus
+cd /opt/monitoring/
+```
+ 
+### Fichier de config pour l'exporter Proxmox
+ 
+```bash
+nano pve.yml
+```
+ 
+Contenu du fichier : [pve.yml](./pve.yml)
+ 
+### Fichier de config Prometheus
+ 
+```bash
+nano prometheus/prometheus.yml
+```
+ 
+Contenu du fichier : [prometheus.yml](./prometheus/prometheus.yml)
+ 
+### Fichier docker-compose.yml
+ 
+```bash
+nano docker-compose.yml
+```
+ 
+Contenu du fichier : [docker-compose.yml](./docker-compose.yml)
+
+## 4. Installation de node_exporter
+ 
+### Utilité
+ 
+`pve-exporter` donne uniquement des métriques côté **Proxmox** (CPU/RAM/disque vus par l'hyperviseur, état des VM/LXC, infos du cluster). Il ne donne pas le détail réel de ce qui se passe **au niveau du système d'exploitation** de la machine elle-même (usage disque par partition, charge système, trafic réseau détaillé, mémoire cache/buffers, etc.).
+ 
+`node_exporter` est l'exporter standard de l'écosystème Prometheus pour ce genre de métriques. Il tourne directement sur la machine à surveiller (ici sur chaque nœud du cluster Proxmox) et expose ses métriques sur le port `9100`, que Prometheus vient ensuite scraper.
+ 
+### Téléchargement et installation du binaire
+ 
+À exécuter directement sur la machine à monitorer (ex : `pve2`) :
+ 
+```bash
+cd /tmp
+curl -LO https://github.com/prometheus/node_exporter/releases/download/v1.8.2/node_exporter-1.8.2.linux-amd64.tar.gz
+tar xvf node_exporter-1.8.2.linux-amd64.tar.gz
+mv node_exporter-1.8.2.linux-amd64/node_exporter /usr/local/bin/
+rm -rf node_exporter-1.8.2.linux-amd64*
+```
+ 
+### Création d'un utilisateur dédié
+ 
+Pas besoin de faire tourner `node_exporter` en root, on lui crée un utilisateur système dédié, sans shell :
+ 
+```bash
+useradd --no-create-home --shell /usr/sbin/nologin node_exporter
+```
+ 
+### Création du service systemd
+ 
+```bash
+nano /etc/systemd/system/node_exporter.service
+```
+ 
+Contenu du fichier : [node_exporter.service](./node_exporter.service)
+ 
+### Activation et démarrage du service
+ 
+```bash
+systemctl daemon-reload
+systemctl enable --now node_exporter
+systemctl status node_exporter
+```
+  
+### Vérification
+ 
+Depuis la machine elle-même :
+ 
+```bash
+curl http://localhost:9100/metrics
+```
+
+### Lancement de la stack
+
+Depuis le LXC :
+ 
+```bash
+docker compose up --build -d
+```
+ 
+### Vérification
+ 
+```bash
+docker ps -a
+```
+ 
+## 5. Vérification des targets dans Prometheus
+ 
+Dans Prometheus, **Status → Target health**, vérification que tous les jobs (`pve`, `node`, `prometheus`) sont bien à l'état **UP**.
+ 
+![Target health Prometheus](./pictures/9.status-prometheus.png)
+ 
+## 6. Connexion de Grafana à Prometheus
+ 
+### Première connexion à Grafana
+ 
+Accès via `http://IP_DU_LXC:3000`, login par défaut : `admin` / `admin`. Un changement de mot de passe est demandé dès la première connexion.
+ 
+![Login Grafana](./pictures/10.mdps-grafana.png)
+ 
+### Ajout de la source de données Prometheus
+ 
+Dans **Connections → Data sources → Add data source → Prometheus**, l'URL renseignée est celle du conteneur Prometheus sur le réseau Docker interne :
+ 
+```
+http://prometheus:9090
+```
+ 
+Puis **Save & test** pour valider la connexion.
+ 
+![Data source Prometheus dans Grafana](./pictures/11.source-prometheus.png)
+ 
+## 7. Import des dashboards
+ 
+### Dashboard Proxmox
+ 
+Dans **Dashboards → New → Import**, import via l'ID `10347` (dashboard communautaire "Proxmox via Prometheus"), sélection de la source de données Prometheus créée juste avant, puis **Import**.
+ 
+![Dashboard Proxmox via Prometheus](./pictures/12.import-dashboard.png)
