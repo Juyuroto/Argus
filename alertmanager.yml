@@ -8,5 +8,5 @@ receivers:
     email_configs:
       - smarthost: 192.168.102.30:8025
         from: 'prometheus@homelab.lan'
-        to: 'corazzinialain@gmail.com'
+        to: 'yourmail@gmail.com'
         require_tls: false
