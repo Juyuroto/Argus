@@ -21,6 +21,9 @@ services:
     restart: unless-stopped
     ports:
       - "9093:9093"
+    environment:
+      - ALERT_EMAIL=${ALERT_EMAIL}
+      - GMAIL_APP_PASSWORD=${GMAIL_APP_PASSWORD}
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml
     networks:
