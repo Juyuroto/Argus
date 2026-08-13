@@ -167,6 +167,7 @@ Sur le PC hébergeant Docker, l'arborescence des fichiers de configuration est l
 
 ```plaintext
 /opt/monitoring/
+├── .env
 ├── docker-compose.yml
 ├── pve.yml
 ├── alertmanager.yml
