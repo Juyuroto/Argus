@@ -1,5 +1,5 @@
 default:
   user: Monitoring@pam
   token_name: "exporter"
-  token_value: "e18b0ea6-6a46-434f-9617-67f3cd1a6650"
+  token_value: "bb6bf5c8-38da-4216-8eb0-d8c040ed3b24"
   verify_ssl: false

@@ -219,7 +219,7 @@ Puis **Save & test** pour valider la connexion.
 ## 7. Import des dashboards
  
 ### Dashboard Proxmox
- 
+
 Dans **Dashboards → New → Import**, import via l'ID `10347` (dashboard communautaire "Proxmox via Prometheus"), sélection de la source de données Prometheus créée juste avant, puis **Import**.
  
 ![Dashboard Proxmox via Prometheus](./pictures/12.import-dashboard.png)
