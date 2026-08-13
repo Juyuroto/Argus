@@ -8,17 +8,69 @@ Mon infra tourne sur plusieurs machines physiques différentes (Dell, HP, PC gam
 
 ## Stack utilisée
 
-- **Prometheus** — collecte et stockage des métriques
-- **Grafana** — visualisation / dashboards
-- **pve-exporter** — export des métriques Proxmox (CPU, RAM, VM, LXC...)
-- **Docker / Docker Compose** — pour faire tourner tout ça proprement dans un seul conteneur LXC
+- **Prometheus** — Collecte et stockage chronologique des métriques
+- **Grafana** — Visualisation et graphiques / dashboards
+- **Alertmanager** — Gestion, regroupement et routage des alertes (envoi d'e-mails)
+- **pve-exporter** — Exportateur dédié à l'API Proxmox VE (état du cluster, nœuds, stockage, VMs/LXCs)
+- **node-exporter** — Métriques système bas niveau (OS Linux, hôtes Proxmox, pfSense, PC local)
+- **cAdvisor** — Analyse des performances et de la consommation des conteneurs Docker
+- **Docker / Docker Compose** — Orchestration globale de la stack de monitoring
 
 ## Infra concernée
 
-- Cluster Proxmox (3 nœuds) : Dell PowerEdge R340, HP ProLiant DL360 G7, PC gamer (RTX 3060)
-- TrueNAS (HP ProLiant DL380p G8)
-- Serveur web (Dell PowerEdge R710)
-- pfSense (routage / VLAN 10 admin - VLAN 20 serveurs)
+- **pfSense** (routage / VLAN 10 admin - VLAN 20 serveurs)
+- **VLAN 20 (Compute / Hyperviseurs) :**
+  - **Cluster Proxmox (4 nœuds) :** DELL PowerEdge R340, DELL PowerEdge R710, HP ProLiant DL360 G7, Acer Predator Orion 3000
+  - **Hôte autonome :** HP ProLiant DL380p G8
+- **VLAN 10 (Management & Administration) :**
+  - **Monitoring PC :** Machine locale hébergeant la stack Docker de surveillance
+  - **pfSense :** Pare-feu / Routeur principal
+  - **PC Admin**
+
+```markdown
+                        +-----------------------------------+
+                        |         Grafana (3000)            |
+                        +-----------------+-----------------+
+                                          |
+                                          | Requêtes / Dashboards
+                                          v
+                        +-----------------------------------+
+                        |        Prometheus (9090)          |
+                        +--+-----------+-----------+-----+--+
+                           |           |           |     |
+            +--------------+           |           |     +---------------+
+            | Alertes                  |           |                     | Scrape
+            v                          |           |                     v
+    +---------------+                  |           |             +---------------+
+    | Alertmanager  |                  |           |             |   cAdvisor    |
+    |  (Port 9093)  |                  |           |             |  (Port 8080)  |
+    +-------+-------+                  |           |             +-------+-------+
+            |                          |           |                     |
+            | SMTP (Port 8025)         |           |                     | Docker Socket
+            v                          |           |                     v
+    +---------------+                  |           |             +---------------+
+    | Serveur Mail  |                  |           |             |  Conteneurs   |
+    | (Notifications)                  |           |             | Docker Locaux |
+    +---------------+                  |           |             +---------------+
+                                       |           |
+                        Scrape (API)   |           | Scrape (Direct)
+                                       v           v
+                        +------------------+---+-------------------+
+                        |   pve-exporter   |   |   node-exporter   |
+                        |   (Port 9221)    |   |    (Port 9100)    |
+                        +--------+---------+---+--------+----------+
+                                 |                      |
+                      API Proxmox|                      | Métriques Système
+                      (Port 8006)|                      | (CPU/RAM/Disque)
+                                 v                      v
+                        +------------------------------------------+
+                        |         Infrastructure Surveillée        |
+                        |  - 5x Serveurs                           |
+                        |  - Toutes les VMs                        |
+                        |  - Routeur pfSense                       |
+                        |  - PC Monitoring                         |
+                        +------------------------------------------+
+```
 
 ---
 
@@ -54,143 +106,90 @@ Dans **Datacenter → Permissions**, création des droits utilisateur pour `Moni
 
 ![Permissions Utilisateur](./pictures/5.api-token-permission.png)
 
-## Étape de création pour le LXC et le dev
+## Préparation PC Monitoring
 
-### 1. Téléchargement du template CT
- 
-Dans **Storage 'local' → CT Templates**, faut cliquer sur **Templates** et télécharger le template `debian-12-standard_12.12-1_amd64.tar.zst` pour créer le conteneur LXC 104 (Monitoring).
- 
-![Template CT Debian 12](./pictures/6.lxc-templates.png)
+### 1.L'ISO de Debian 12
 
-### 2. Création du conteneur LXC dédié
+[Télécharger la version Netinst](https://www.debian.org/distrib/netinst)
 
-Créé un conteneur LXC pour héberger toute la stack de monitoring, avec la configuration suivante :
+Suivre les démarches d'installation
 
-- **Template** : Debian 12
-- **Hostname** : Monitoring
-- **CT ID** : 104
-- **Unprivileged container** : activé (sécurité)
-- **Nesting** : activé (nécessaire pour faire tourner Docker à l'intérieur du LXC)
-- **CPU** : 2 cores
-- **RAM** : 2048 Mo
-- **Réseau** : DHCP
+### 2.Installation
 
-![Création du LXC](./pictures/8.lxc-details.png)
- 
-## 3. Préparation du LXC
- 
-### Mettre à jour & installation des paquets de base
- 
-```bash
-apt update && apt upgrade -y
-apt install -y curl ca-certificates gnupg nano sudo
-```
- 
-### Installer Docker
- 
-```bash
-curl -fsSL https://get.docker.com | sh
-apt install -y docker-compose-plugin
-```
- 
-### Création du dossier de travail
- 
-```bash
-mkdir -p /opt/monitoring/prometheus
-cd /opt/monitoring/
-```
- 
-### Fichier de config pour l'exporter Proxmox
- 
-```bash
-nano pve.yml
-```
- 
-Contenu du fichier : [pve.yml](./pve.yml)
- 
-### Fichier de config Prometheus
- 
-```bash
-nano prometheus/prometheus.yml
-```
- 
-Contenu du fichier : [prometheus.yml](./prometheus/prometheus.yml)
- 
-### Fichier docker-compose.yml
- 
-```bash
-nano docker-compose.yml
-```
- 
-Contenu du fichier : [docker-compose.yml](./docker-compose.yml)
+#### 1.Mettre à jour le système et installer les outils de base
 
-## 4. Installation de node_exporter
- 
-### Utilité
- 
-`pve-exporter` donne uniquement des métriques côté **Proxmox** (CPU/RAM/disque vus par l'hyperviseur, état des VM/LXC, infos du cluster). Il ne donne pas le détail réel de ce qui se passe **au niveau du système d'exploitation** de la machine elle-même (usage disque par partition, charge système, trafic réseau détaillé, mémoire cache/buffers, etc.).
- 
-`node_exporter` est l'exporter standard de l'écosystème Prometheus pour ce genre de métriques. Il tourne directement sur la machine à surveiller (ici sur chaque nœud du cluster Proxmox) et expose ses métriques sur le port `9100`, que Prometheus vient ensuite scraper.
- 
-### Téléchargement et installation du binaire
- 
-À exécuter directement sur la machine à monitorer (ex : `pve2`) :
- 
 ```bash
-cd /tmp
-curl -LO https://github.com/prometheus/node_exporter/releases/download/v1.8.2/node_exporter-1.8.2.linux-amd64.tar.gz
-tar xvf node_exporter-1.8.2.linux-amd64.tar.gz
-mv node_exporter-1.8.2.linux-amd64/node_exporter /usr/local/bin/
-rm -rf node_exporter-1.8.2.linux-amd64*
-```
- 
-### Création d'un utilisateur dédié
- 
-Pas besoin de faire tourner `node_exporter` en root, on lui crée un utilisateur système dédié, sans shell :
- 
-```bash
-useradd --no-create-home --shell /usr/sbin/nologin node_exporter
-```
- 
-### Création du service systemd
- 
-```bash
-nano /etc/systemd/system/node_exporter.service
-```
- 
-Contenu du fichier : [node_exporter.service](./node_exporter.service)
- 
-### Activation et démarrage du service
- 
-```bash
-systemctl daemon-reload
-systemctl enable --now node_exporter
-systemctl status node_exporter
-```
-  
-### Vérification
- 
-Depuis la machine elle-même :
- 
-```bash
-curl http://localhost:9100/metrics
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y curl wget git nano htop net-tools ca-certificates gnupg sudo
 ```
 
-### Lancement de la stack
+#### 2.Installer Docker Engine & Docker Compose
 
-Depuis le LXC :
+```bash
+sudo install -m 0755 -d /etc/apt/keyrings
+
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian \
+  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
+  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+#### 3.Installer node-exporter
+
+```bash
+sudo apt install -y prometheus-node-exporter
+```
+
+#### 4.Activer et vérifier les services
+
+```bash
+# Activer le démarrage automatique
+sudo systemctl enable --now docker
+sudo systemctl enable --now prometheus-node-exporter
+
+# Vérifier l'état des services
+sudo systemctl status docker
+sudo systemctl status prometheus-node-exporter
+```
+
+### 3.Arborescence du projet
+
+Sur le PC hébergeant Docker, l'arborescence des fichiers de configuration est la suivante :
+
+```plaintext
+/opt/monitoring/
+├── docker-compose.yml
+├── pve.yml
+├── alertmanager.yml
+└── prometheus/
+    ├── prometheus.yml
+    └── alert_rule.yml
+```
+
+### 4.Lancement de la stack
+ 
+Déployer l'ensemble des services en arrière-plan :
  
 ```bash
-docker compose up --build -d
+docker compose up -d
 ```
- 
-### Vérification
- 
+
+Vérifier l'état de fonctionnement des conteneurs :
+
 ```bash
-docker ps -a
+docker compose ps
 ```
  
-## 5. Vérification des targets dans Prometheus
+## 5.Vérification des targets dans Prometheus
  
 Dans Prometheus, **Status → Target health**, vérification que tous les jobs (`pve`, `node`, `prometheus`) sont bien à l'état **UP**.
  
@@ -200,7 +199,7 @@ Dans Prometheus, **Status → Target health**, vérification que tous les jobs (
  
 ### Première connexion à Grafana
  
-Accès via `http://IP_DU_LXC:3000`, login par défaut : `admin` / `admin`. Un changement de mot de passe est demandé dès la première connexion.
+Accès via `http://IP_DU_PC:3000`, login par défaut : `admin` / `admin`. Un changement de mot de passe est demandé dès la première connexion.
  
 ![Login Grafana](./pictures/10.mdps-grafana.png)
  
@@ -216,10 +215,14 @@ Puis **Save & test** pour valider la connexion.
  
 ![Data source Prometheus dans Grafana](./pictures/11.source-prometheus.png)
  
-## 7. Import des dashboards
- 
-### Dashboard Proxmox
+## 7. Importation des Dashboards Grafana recommandés
 
-Dans **Dashboards → New → Import**, import via l'ID `10347` (dashboard communautaire "Proxmox via Prometheus"), sélection de la source de données Prometheus créée juste avant, puis **Import**.
+Dans Grafana (**Dashboards → New → Import**), utiliser les identifiants suivants pour importer rapidement des vues complètes :
+
+- **Proxmox VE** (via pve-exporter) : `ID 10347`
+
+- **Hôtes Linux** (Node Exporter Full) : `ID 1860`
+
+- **Docker & Conteneurs** (cAdvisor) : `ID 14282`
  
 ![Dashboard Proxmox via Prometheus](./pictures/12.import-dashboard.png)
