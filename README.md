@@ -1,10 +1,16 @@
-# HomeLab Monitoring
+<div align="center">
+
+# Argus
+
+<img src="./pictures/logo.svg" width="150">
+
+</div>
 
 Dashboard centralisé pour surveiller en temps réel l'état de toute mon infrastructure (serveurs physiques, VM/LXC, services) sans avoir à se connecter en SSH sur chaque machine pour vérifier que tout va bien.
 
 ## Contexte
 
-Mon infra tourne sur plusieurs machines physiques différentes (Dell, HP, PC gamer) réparties entre un cluster Proxmox et des serveurs standalone, le tout segmenté en VLAN via pfSense. Le but de ce projet est simple : avoir une vue unique, en temps réel, de la santé de tout ce petit monde (CPU, RAM, disque, réseau, disponibilité des services), avec des alertes automatiques en cas de problème.
+Mon infra tourne sur plusieurs machines physiques différentes (Dell, HP, Acer) réparties entre un cluster Proxmox et des serveurs standalone, le tout segmenté en VLAN via pfSense. Le but de ce projet est simple : avoir une vue unique, en temps réel, de la santé de tout ce petit monde (CPU, RAM, disque, réseau, disponibilité des services), avec des alertes automatiques en cas de problème.
 
 La stack de monitoring tourne sur un **PC physique dédié**, séparé du cluster Proxmox qu'elle surveille — si le cluster tombe, le monitoring doit continuer à fonctionner et à alerter.
 
@@ -12,69 +18,27 @@ La stack de monitoring tourne sur un **PC physique dédié**, séparé du cluste
 
 - **Prometheus** — Collecte et stockage chronologique des métriques
 - **Grafana** — Visualisation et graphiques / dashboards
-- **Alertmanager** — Gestion, regroupement et routage des alertes (envoi d'e-mails)
+- **Alertmanager** — Gestion, regroupement et routage des alertes
 - **pve-exporter** — Exportateur dédié à l'API Proxmox VE (état du cluster, nœuds, stockage, VMs/LXCs)
-- **node-exporter** — Métriques système bas niveau (OS Linux, hôtes Proxmox, pfSense, PC local)
+- **node-exporter** — Métriques système bas niveau (OS Linux, hôtes Proxmox, PC local)
 - **cAdvisor** — Analyse des performances et de la consommation des conteneurs Docker de la stack elle-même
 - **Docker / Docker Compose** — Orchestration globale de la stack de monitoring
 
 ## Infra concernée
 
-- **pfSense** (routage / VLAN 10 admin - VLAN 20 serveurs)
-- **VLAN 20 (Compute / Hyperviseurs) :**
-  - **Cluster Proxmox (4 nœuds) :** DELL PowerEdge R340, DELL PowerEdge R710, HP ProLiant DL360 G7, Acer Predator Orion 3000
-  - **Hôte autonome :** HP ProLiant DL380p G8 (TrueNAS)
-- **VLAN 10 (Management & Administration) :**
-  - **Monitoring PC :** Machine physique dédiée hébergeant la stack Docker de surveillance
-  - **pfSense :** Pare-feu / Routeur principal
+- **pfSense** (routage / VLAN / NAT)
+- **Cluster Proxmox (4 nœuds) :**
+  - DELL PowerEdge R340
+  - DELL PowerEdge R710
+  - HP ProLiant DL360 G7
+  - Acer Predator Orion 3000
+- **Hôtes autonomes :**
+  - HP ProLiant DL380p G8 (TrueNAS)
+  - HP ProLiant DL360e G8 (hébergeur d'images Docker — Gitea, Harbor, etc.)
+  - PC Admin (Terraform / Ansible)
+- **Monitoring PC :** Machine physique dédiée hébergeant la stack Docker de surveillance
 
-```markdown
-                        +-----------------------------------+
-                        |         Grafana (3000)            |
-                        +-----------------+-----------------+
-                                          |
-                                          | Requêtes / Dashboards
-                                          v
-                        +-----------------------------------+
-                        |        Prometheus (9090)          |
-                        +--+-----------+-----------+-----+--+
-                           |           |           |     |
-            +--------------+           |           |     +---------------+
-            | Alertes                  |           |                     | Scrape
-            v                          |           |                     v
-    +---------------+                  |           |             +---------------+
-    | Alertmanager  |                  |           |             |   cAdvisor    |
-    |  (Port 9093)  |                  |           |             |  (Port 8080)  |
-    +-------+-------+                  |           |             +-------+-------+
-            |                          |           |                     |
-            | Discord                  |           |                     | Docker Socket
-            v                          |           |                     v
-    +---------------+                  |           |             +---------------+
-    | Relais Discord|                  |           |             |  Conteneurs   |
-    |(Notifications)|                  |           |             | Docker Locaux |
-    +---------------+                  |           |             +---------------+
-                                       |           |
-                        Scrape (API)   |           | Scrape (Direct)
-                                       v           v
-                        +------------------+---+-------------------+
-                        |   pve-exporter   |   |   node-exporter   |
-                        |   (Port 9221)    |   |    (Port 9100)    |
-                        +--------+---------+---+--------+----------+
-                                 |                      |
-                      API Proxmox|                      | Métriques Système
-                      (Port 8006)|                      | (CPU/RAM/Disque)
-                                 v                      v
-                        +------------------------------------------+
-                        |         Infrastructure Surveillée        |
-                        |  - 4x Nœuds Proxmox                      |
-                        |  - 1x Hôte TrueNAS                       |
-                        |  - Toutes les VMs                        |
-                        |  - Routeur pfSense                       |
-                        |  - PC Monitoring lui-même                |
-                        +------------------------------------------+
-```
-
-> **Note sur le relais Discord** : Je ne vais pas faire le fichier `alertmanager.yml` maintenant, car j'ai d'autres projet à côté.
+> **Note sur Alertmanager** : le fichier `alertmanager.yml` (routage des alertes vers Discord) n'est pas encore fait — à traiter plus tard, projet mis de côté temporairement pour avancer sur d'autres priorités.
 
 ---
 

@@ -1,12 +1,12 @@
 services:
   pve-exporter:
-    image: prompve/prometheus-pve-exporter
+    image: prompve/prometheus-pve-exporter:lastest
     container_name: pve-exporter
     restart: unless-stopped
-    volumes:
-      - ./pve.yml:/etc/prometheus/pve.yml
     ports:
       - "9221:9221"
+    volumes:
+      - ./pve.yml:/etc/prometheus/pve.yml
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9221/"]
       interval: 30s
