@@ -6,7 +6,24 @@
 
 </div>
 
+---
+
 Dashboard centralisé pour surveiller en temps réel l'état de toute mon infrastructure (serveurs physiques, VM/LXC, services) sans avoir à se connecter en SSH sur chaque machine pour vérifier que tout va bien.
+
+## Sommaire
+
+- [Contexte](#contexte)
+- [Stack utilisée](#stack-utilisée)
+- [Infra concernée](#infra-concernée)
+- [Datacenter Proxmox — configuration](#étapes-de-mise-en-place-pour-le-datacenter-proxmox)
+- [Installation de node_exporter sur les machines distantes](#installation-de-node_exporter-sur-les-machines-distantes)
+- [Préparation des fichiers de configuration](#préparation-des-fichiers-de-configuration)
+- [Vérification des targets Prometheus](#vérification-des-targets-dans-prometheus)
+- [Connexion Grafana ↔ Prometheus](#connexion-de-grafana-à-prometheus)
+- [Import des dashboards Grafana](#importation-des-dashboards-grafana-recommandés)
+- [Alertmanager — alertes automatiques](#alertmanager--alertes-automatiques)
+
+---
 
 ## Contexte
 

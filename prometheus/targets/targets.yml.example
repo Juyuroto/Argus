@@ -1,0 +1,10 @@
+- targets:
+    - 192.168.0.1
+  labels:
+    type: proxmox
+
+- targets:
+    - 192.168.0.2
+    - 192.168.0.3
+  labels:
+    type: device
